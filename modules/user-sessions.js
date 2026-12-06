@@ -718,22 +718,93 @@ function UserSessions()
         {
             if (require('fs').watch)
             {
-                this._linuxWatcher = require('fs').watch('/var/run/utmp');
-                this._linuxWatcher.on('change', function (a, b)
+                var linuxSessionFs = require('fs');
+                var linuxSessionChangeTimer = null;
+
+                // systemd 258+ may not create /var/run/utmp. Monitor logind's live
+                // session and seat files instead, but do not restart KVM on unrelated
+                // updates (such as the idle hint written during remote mouse input).
+                function linux_logindSessionSnapshot()
                 {
-                    if (require('user-sessions').hasLoginCtl)
+                    var sessionIds, seatActive = '';
+                    try
                     {
-                        linux_Onchange_checkLoginCtl.counter = 0;
-                        linux_Onchange_checkLoginCtl.timer = null;
-                        linux_Onchange_checkLoginCtl();
+                        sessionIds = linuxSessionFs.readdirSync('/run/systemd/sessions').sort();
                     }
-                    else
+                    catch (e)
                     {
-                        require('user-sessions').emit('changed');
+                        return null;
                     }
-                });
+
+                    try
+                    {
+                        var seat = linuxSessionFs.readFileSync('/run/systemd/seats/seat0').toString();
+                        var active = seat.match(/(?:^|\\n)ACTIVE=([^\\r\\n]*)/);
+                        if (active != null) { seatActive = active[1]; }
+                    }
+                    catch (e) { }
+
+                    return sessionIds.join(',') + '|seat0=' + seatActive;
+                }
+
+                var linuxLastSessionSnapshot = linux_logindSessionSnapshot();
+
+                function linux_Onchange_schedule()
+                {
+                    // Coalesce bursts of session-file updates without indefinitely
+                    // postponing a genuine change during continuous input activity.
+                    if (linuxSessionChangeTimer != null) { return; }
+                    linuxSessionChangeTimer = setTimeout(function ()
+                    {
+                        linuxSessionChangeTimer = null;
+                        var snapshot = linux_logindSessionSnapshot();
+                        if (snapshot != null)
+                        {
+                            if (snapshot === linuxLastSessionSnapshot) { return; }
+                            linuxLastSessionSnapshot = snapshot;
+                        }
+
+                        if (require('user-sessions').hasLoginCtl)
+                        {
+                            // A new session transition supersedes any pending retry.
+                            if (linux_Onchange_checkLoginCtl.timer != null)
+                            {
+                                clearTimeout(linux_Onchange_checkLoginCtl.timer);
+                            }
+                            linux_Onchange_checkLoginCtl.counter = 0;
+                            linux_Onchange_checkLoginCtl.timer = null;
+                            linux_Onchange_checkLoginCtl();
+                        }
+                        else
+                        {
+                            require('user-sessions').emit('changed');
+                        }
+                    }, 1000);
+                }
+
+                if (linuxSessionFs.existsSync('/var/run/utmp'))
+                {
+                    this._linuxWatcher = linuxSessionFs.watch('/var/run/utmp');
+                    if (this._linuxWatcher != null) { this._linuxWatcher.on('change', linux_Onchange_schedule); }
+                }
+
+                if (this.hasLoginCtl)
+                {
+                    // Watch directories: logind can atomically replace session files
+                    // and seat state across login, logout and user switching.
+                    if (linuxSessionFs.existsSync('/run/systemd/sessions'))
+                    {
+                        this._linuxLogindWatcher = linuxSessionFs.watch('/run/systemd/sessions');
+                        if (this._linuxLogindWatcher != null) { this._linuxLogindWatcher.on('change', linux_Onchange_schedule); }
+                    }
+                    if (linuxSessionFs.existsSync('/run/systemd/seats'))
+                    {
+                        this._linuxSeatWatcher = linuxSessionFs.watch('/run/systemd/seats');
+                        if (this._linuxSeatWatcher != null) { this._linuxSeatWatcher.on('change', linux_Onchange_schedule); }
+                    }
+                }
             }
-            
+
             this.getUidConfig = function getUidConfig() {
                 var ret = {};
                 var cfg = require('fs').readFileSync('/etc/login.defs').toString().split('\n');
