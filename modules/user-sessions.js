@@ -739,7 +739,7 @@ function UserSessions()
                     try
                     {
                         var seat = linuxSessionFs.readFileSync('/run/systemd/seats/seat0').toString();
-                        var active = seat.match(/(?:^|\\n)ACTIVE=([^\\r\\n]*)/);
+                        var active = seat.match(/(?:^|\n)ACTIVE=([^\r\n]*)/);
                         if (active != null) { seatActive = active[1]; }
                     }
                     catch (e) { }
@@ -795,12 +795,12 @@ function UserSessions()
                     if (linuxSessionFs.existsSync('/run/systemd/sessions'))
                     {
                         this._linuxLogindWatcher = linuxSessionFs.watch('/run/systemd/sessions');
-                        if (this._linuxLogindWatcher != null) { this._linuxLogindWatcher.on('change', linux_Onchange_schedule); }
+                        if (this._linuxLogindWatcher != null) { this._linuxLogindWatcher.on('change', linux_Onchange_schedule); this._linuxLogindWatcher.on('rename', linux_Onchange_schedule); }
                     }
                     if (linuxSessionFs.existsSync('/run/systemd/seats'))
                     {
                         this._linuxSeatWatcher = linuxSessionFs.watch('/run/systemd/seats');
-                        if (this._linuxSeatWatcher != null) { this._linuxSeatWatcher.on('change', linux_Onchange_schedule); }
+                        if (this._linuxSeatWatcher != null) { this._linuxSeatWatcher.on('change', linux_Onchange_schedule); this._linuxSeatWatcher.on('rename', linux_Onchange_schedule); }
                     }
                 }
             }
