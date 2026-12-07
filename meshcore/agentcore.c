@@ -2604,6 +2604,9 @@ void MeshAgent_Slave_HeapWasDestroyed(duk_context *ctx, void *user)
 {
 	MeshAgentHostContainer *agent = (MeshAgentHostContainer*)user;
 	agent->exitCode = ILibDuktape_Process_GetExitCode(ctx);
+	// Always log the reason for an agent-wide shutdown, even without remote logging enabled.
+	fprintf(stderr, "MeshAgent: JavaScript engine exited (exitCode=%d); stopping agent event loop\\n", agent->exitCode);
+	fflush(stderr);
 	ILibRemoteLogging_printf(ILibChainGetLogger(agent->chain), ILibRemoteLogging_Modules_Microstack_Generic, ILibRemoteLogging_Flags_VerbosityLevel_1, "MeshAgent_Slave: Engine has exited");
 	ILibStopChain(agent->chain);
 }
@@ -3465,6 +3468,8 @@ void MeshServer_ProcessCommand(ILibWebClient_StateObject WebStateObject, MeshAge
 					if (ILibDuktape_ScriptContainer_CompileJavaScriptEx(agent->meshCoreCtx, CoreModule + 4, CoreModuleLen - 4, "CoreModule.js", 13) != 0 ||
 						ILibDuktape_ScriptContainer_ExecuteByteCode(agent->meshCoreCtx) != 0)
 					{
+						fprintf(stderr, "MeshAgent: Failed to execute MeshCore: %s\\n", duk_safe_to_string(agent->meshCoreCtx, -1));
+						fflush(stderr);
 						ILibRemoteLogging_printf(ILibChainGetLogger(agent->chain), ILibRemoteLogging_Modules_Microstack_Generic | ILibRemoteLogging_Modules_ConsolePrint,
 							ILibRemoteLogging_Flags_VerbosityLevel_1, "Error Executing MeshCore: %s", duk_safe_to_string(agent->meshCoreCtx, -1));
 						duk_pop(agent->meshCoreCtx);
