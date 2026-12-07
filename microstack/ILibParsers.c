@@ -4555,6 +4555,18 @@ the thread that is blocked on ILibStartChain will return.
 */
 ILibExportMethod void ILibStopChain(void *Chain)
 {
+#if defined(__linux__) && !defined(_NOILIBSTACKDEBUG)
+	// Temporary Linux-only diagnostic: capture who requested a graceful event-loop shutdown.
+	// The production agent normally exits with status 0 here, giving systemd no reason to log.
+	if (Chain != NULL && ((struct ILibBaseChain*)Chain)->TerminateFlag == 0)
+	{
+		void *frames[12];
+		int count = backtrace(frames, 12);
+		fprintf(stderr, "MeshAgentDiag: ILibStopChain invoked pid=%ld chain=%p, frames=%d\n", (long)getpid(), Chain, count);
+		fflush(stderr);
+		backtrace_symbols_fd(frames, count, STDERR_FILENO);
+	}
+#endif
 	((struct ILibBaseChain*)Chain)->TerminateFlag = 2;
 	ILibForceUnBlockChain(Chain);
 }
